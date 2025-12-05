@@ -1,0 +1,10 @@
+uploads/
+tests/
+.DS_Store
+*.md
+*.log
+*.png
+*.jpg
+*.jpeg
+*.gif
+node_modules/
