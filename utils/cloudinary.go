@@ -14,7 +14,7 @@ import (
 var Cloud *cloudinary.Cloudinary
 
 func InitCloudinary() error {
-	cloudName := os.Getenv("CLOUDINARY_CLOUD_NAME")
+	cloudName := os.Getenv("CLOUDINARY_CLOUD_NAME11")
 	apiKey := os.Getenv("CLOUDINARY_API_KEY")
 	apiSecret := os.Getenv("CLOUDINARY_API_SECRET")
 
