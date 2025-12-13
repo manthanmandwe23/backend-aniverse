@@ -284,6 +284,7 @@ func CreatePost(w http.ResponseWriter, r *http.Request) {
 	utils.SendSuccess(w, "post created", post)
 }
 
+
 // GET /api/posts?author_id=<hex|me>&page=1&limit=10
 // Adds lightweight author info into each item: author_name, author_avatar, can_delete
 func GetPosts(w http.ResponseWriter, r *http.Request) {
@@ -301,20 +302,26 @@ func GetPosts(w http.ResponseWriter, r *http.Request) {
 
 	filter := bson.M{"is_active": true}
 
-	// author filter (supports "me")
+	// get logged-in user's objectID
+	var currentUID primitive.ObjectID
+	if uid := r.Context().Value(middleware.UserIDKey); uid != nil {
+		if oid, err := primitive.ObjectIDFromHex(uid.(string)); err == nil {
+			currentUID = oid
+		}
+	}
+
+	// author filter
 	if a := strings.TrimSpace(r.URL.Query().Get("author_id")); a != "" {
 		if a == "me" {
-			if uid := r.Context().Value(middleware.UserIDKey); uid != nil {
-				if me, err := primitive.ObjectIDFromHex(uid.(string)); err == nil {
-					filter["author_id"] = me
-				}
+			if currentUID != primitive.NilObjectID {
+				filter["author_id"] = currentUID
 			}
 		} else if oid, err := primitive.ObjectIDFromHex(a); err == nil {
 			filter["author_id"] = oid
 		}
 	}
 
-	// base find with pagination
+	// pagination + sorting
 	opts := options.Find().
 		SetSort(bson.D{{Key: "created_at", Value: -1}}).
 		SetSkip(int64((page - 1) * limit)).
@@ -333,42 +340,36 @@ func GetPosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// attach minimal author info (username, avatar) and can_delete
-	var currentUID primitive.ObjectID
-	if uid := r.Context().Value(middleware.UserIDKey); uid != nil {
-		_ = currentUID.UnmarshalText([]byte(uid.(string)))
-	}
-
 	type view struct {
 		models.Post `bson:",inline"`
-		AuthorName  string `json:"author_name,omitempty"`
+		AuthorName   string `json:"author_name,omitempty"`
 		AuthorAvatar string `json:"author_avatar,omitempty"`
-		CanDelete   bool   `json:"can_delete"`
+		CanDelete    bool   `json:"can_delete"`
 	}
 
 	out := make([]view, 0, len(items))
+
 	for _, p := range items {
 		var user models.User
 		_ = User.FindOne(r.Context(), bson.M{"_id": p.AuthorID}).Decode(&user)
 
-		v := view{
+		out = append(out, view{
 			Post:         p,
 			AuthorName:   user.Username,
-			AuthorAvatar: user.Avatar, // safe even if empty
-			CanDelete:    (currentUID != primitive.NilObjectID && currentUID == p.AuthorID),
-		}
-		out = append(out, v)
+			AuthorAvatar: user.Avatar,
+			CanDelete:    currentUID == p.AuthorID, // FIXED
+		})
 	}
 
 	total, _ := Post.CountDocuments(r.Context(), filter)
-	resp := map[string]interface{}{
+
+	utils.SendSuccess(w, "ok", map[string]interface{}{
 		"items": out,
 		"page":  page,
 		"limit": limit,
 		"total": total,
 		"pages": int((total + int64(limit) - 1) / int64(limit)),
-	}
-	utils.SendSuccess(w, "ok", resp)
+	})
 }
 
 func getAndSlice(filter bson.M) []bson.M {
