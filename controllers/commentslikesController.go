@@ -47,7 +47,7 @@ func CreateComment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// fetch post (check active, lock, and blocked)
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	var post models.Post
@@ -187,7 +187,7 @@ func ListComments(w http.ResponseWriter, r *http.Request) {
 		filter[k] = v
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	opts := options.Find().
@@ -236,7 +236,7 @@ func UpdateComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	var c models.Comment
@@ -293,7 +293,7 @@ func DeleteComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	var c models.Comment
@@ -356,7 +356,7 @@ func toggleLikeTarget(w http.ResponseWriter, r *http.Request, target string) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	// Fetch post/comment to check existence, active, and block relation

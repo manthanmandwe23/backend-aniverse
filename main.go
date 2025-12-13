@@ -14,6 +14,7 @@ import (
 	"animecommunityproject/config"
 	"animecommunityproject/controllers"
 	"animecommunityproject/routes"
+	"animecommunityproject/utils"
 
 	"github.com/gorilla/mux"
 	"github.com/joho/godotenv"
@@ -47,12 +48,21 @@ func cors(next http.Handler) http.Handler {
 }
 
 func main() {
+
+	wd, _ := os.Getwd()
+fmt.Println("WORKING DIR:", wd)
+
 	// 1️⃣ Load environment variables
 	if err := godotenv.Load(); err != nil {
 		log.Println("⚠️  No .env file found, using system env variables")
 	}
 	log.Println("Razorpay key loaded:", os.Getenv("RAZORPAY_KEY_ID"))
 	log.Println("SECRETE_KEY present?:", os.Getenv("SECRETE_KEY") != "")
+
+	if err := utils.InitCloudinary(); err != nil {
+    log.Fatal("Cloudinary init failed:", err)
+}
+
 
 	// 2️⃣ Connect to MongoDB
 	mongoURI := os.Getenv("MONGO_URI")

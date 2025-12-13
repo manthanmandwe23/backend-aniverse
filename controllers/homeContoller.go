@@ -3,6 +3,7 @@ package controllers
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"strings"
 
 	"io"
@@ -15,6 +16,7 @@ import (
 	// "animecommunityproject/models"
 	"animecommunityproject/utils"
 
+	"github.com/cloudinary/cloudinary-go/v2/api/uploader"
 	"github.com/gorilla/mux"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -25,49 +27,55 @@ import (
 // Accepts multipart/form-data with optional file "image" OR JSON with { title, subtitle, image_url, link, featured }
 // If file is uploaded, it's stored under ./uploads/sliders/<random>.ext and *image* field is set to /uploads/...
 
-
 func CreateSliderItem(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
 	var imageURL string
 
-	// ✅ Detect multipart file upload
 	contentType := r.Header.Get("Content-Type")
+
+	// Handle multipart upload
 	if strings.HasPrefix(contentType, "multipart/form-data") {
 		if err := r.ParseMultipartForm(10 << 20); err == nil {
+
 			file, header, err := r.FormFile("image")
 			if err == nil {
 				defer file.Close()
 
-				uploadDir := "./uploads/sliders"
-				if err := os.MkdirAll(uploadDir, 0755); err != nil {
-					utils.SendErr(w, http.StatusInternalServerError, "server error")
-					return
-				}
+				// Create temp filename for Cloudinary upload
+				ext := strings.ToLower(filepath.Ext(header.Filename))
+				tempName := primitive.NewObjectID().Hex() + ext
+				tempPath := filepath.Join(os.TempDir(), tempName)
 
-				ext := filepath.Ext(header.Filename)
-				filename := primitive.NewObjectID().Hex() + ext
-				dstPath := filepath.Join(uploadDir, filename)
-
-				dst, err := os.Create(dstPath)
+				// Save temporarily
+				dst, err := os.Create(tempPath)
 				if err != nil {
 					utils.SendErr(w, http.StatusInternalServerError, "failed to save file")
 					return
 				}
-				defer dst.Close()
+				_, err = io.Copy(dst, file)
+				dst.Close()
 
-				if _, err := io.Copy(dst, file); err != nil {
-					utils.SendErr(w, http.StatusInternalServerError, "failed to save file")
+				if err != nil {
+					utils.SendErr(w, http.StatusInternalServerError, "failed to write file")
 					return
 				}
 
-				imageURL = "/uploads/sliders/" + filename
+				// Upload to Cloudinary
+				cloudURL, err := utils.UploadToCloudinary(tempPath)
+				if err != nil {
+					log.Println("cloudinary upload error:", err)
+					utils.SendErr(w, http.StatusInternalServerError, "cloud upload failed")
+					return
+				}
+
+				imageURL = cloudURL
 			}
 		}
 	}
 
-	// ✅ Read JSON body too (for direct URL usage)
+	// JSON body
 	type payload struct {
 		Title    string `json:"title"`
 		Subtitle string `json:"subtitle"`
@@ -79,9 +87,14 @@ func CreateSliderItem(w http.ResponseWriter, r *http.Request) {
 	var p payload
 	_ = json.NewDecoder(r.Body).Decode(&p)
 
-	// ✅ If no file uploaded, use JSON image_url
-	if imageURL == "" && p.ImageURL != "" {
-		imageURL = p.ImageURL
+	// Normalize text — BUT DO NOT LOWERCASE URLs
+	p.Title = strings.ToLower(strings.TrimSpace(p.Title))
+	p.Subtitle = strings.ToLower(strings.TrimSpace(p.Subtitle))
+	p.Link = strings.ToLower(strings.TrimSpace(p.Link))
+
+	// If no upload but JSON provided → use JSON image URL
+	if imageURL == "" && strings.TrimSpace(p.ImageURL) != "" {
+		imageURL = strings.TrimSpace(p.ImageURL) // keep exact case
 	}
 
 	if imageURL == "" {
@@ -99,7 +112,7 @@ func CreateSliderItem(w http.ResponseWriter, r *http.Request) {
 	doc := bson.M{
 		"title":      p.Title,
 		"subtitle":   p.Subtitle,
-		"image":      imageURL, // ✅ Correct field
+		"image":      imageURL,
 		"link":       p.Link,
 		"featured":   featured,
 		"created_at": now,
@@ -117,7 +130,7 @@ func CreateSliderItem(w http.ResponseWriter, r *http.Request) {
 
 // GetHomeSlider — fetch visible featured sliders (limit optional)
 func GetHomeSlider(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	limit := int64(10)
@@ -141,7 +154,7 @@ func GetHomeSlider(w http.ResponseWriter, r *http.Request) {
 
 // ToggleFeaturedSlider - admin: set featured true/false (or flip) PATCH /api/admin/slider/{id}/feature
 func ToggleFeaturedSlider(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	vars := mux.Vars(r)
@@ -184,42 +197,127 @@ func ToggleFeaturedSlider(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteSliderItem - admin: delete by id, remove local file if present
+
 func DeleteSliderItem(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	vars := mux.Vars(r)
 	id := vars["id"]
+
 	if id == "" {
 		utils.SendErr(w, http.StatusBadRequest, "id required")
 		return
 	}
+
 	oid, err := primitive.ObjectIDFromHex(id)
 	if err != nil {
 		utils.SendErr(w, http.StatusBadRequest, "invalid id")
 		return
 	}
 
+	// Fetch the slider document
 	var doc bson.M
 	if err := Slider.FindOne(ctx, bson.M{"_id": oid}).Decode(&doc); err != nil {
 		utils.SendErr(w, http.StatusNotFound, "not found")
 		return
 	}
 
-	// delete file if local path e.g. /uploads/sliders/xxx.jpg
-	if img, ok := doc["image"].(string); ok && img != "" {
-		if filepath.HasPrefix(img, "/uploads/") || filepath.HasPrefix(img, "uploads/") {
-			local := img
-			if local[0] == '/' {
-				local = local[1:]
+	// Delete Cloudinary image if needed
+	if imgURL, ok := doc["image"].(string); ok && imgURL != "" {
+
+		// Check Cloudinary URL prefix
+		if strings.Contains(imgURL, "res.cloudinary.com") {
+
+			// publicID := utils.extractCloudinaryPublicID(imgURL)
+			publicID:= utils.PublicID(imgURL)
+
+			if publicID != "" {
+				// Call Cloudinary Destroy
+				_, err := utils.Cloud.Upload.Destroy(ctx, uploader.DestroyParams{
+					PublicID: publicID,
+				})
+				if err != nil {
+					log.Println("Cloudinary delete failed:", err)
+				}
 			}
-			_ = os.Remove(local) // ignore error
 		}
 	}
 
+	// Delete from MongoDB
 	if _, err := Slider.DeleteOne(ctx, bson.M{"_id": oid}); err != nil {
 		utils.SendErr(w, http.StatusInternalServerError, "delete failed")
 		return
 	}
+
 	utils.SendSuccess(w, "deleted", nil)
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

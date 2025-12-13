@@ -52,7 +52,7 @@ if req.Email != "" {
 	contactType = "phone"
 }
 	
-	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Minute   )
 	defer cancel()
 
 	var owner models.Owner
@@ -176,7 +176,7 @@ func VerifyOwnerContact(w http.ResponseWriter, r *http.Request) {
 		filter = bson.M{"recoveryPhone": req.Phone}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Minute)
 	defer cancel()
 
 	// fetch owner
@@ -315,7 +315,7 @@ func RequestOwnerReset(w http.ResponseWriter, r *http.Request) {
 		contactType = "phone"
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Minute)
 	defer cancel()
 
 	var owner models.Owner
@@ -444,7 +444,7 @@ func VerifyOwnerReset(w http.ResponseWriter, r *http.Request) {
 		filter = bson.M{"recoveryPhone": req.Phone}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Minute)
 	defer cancel()
 
 	var owner models.Owner

@@ -52,7 +52,7 @@ func SendEmailOtp1(w http.ResponseWriter, r *http.Request) {
 	expiry := time.Now().Add(otpTTL1)
 
 	// upsert OTP doc (so resends replace previous)
-	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds1*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds1*time.Minute)
 	defer cancel()
 
 	upsert := true
@@ -102,7 +102,7 @@ func VerifyEmail1(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// fetch otp doc
-	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds1*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds1*time.Minute)
 	defer cancel()
 
 	var otps models.OTP
@@ -183,7 +183,7 @@ func SendEmailOtpOwner1(w http.ResponseWriter, r *http.Request) {
 	}
 	expiry := time.Now().Add(otpTTL1)
 
-	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds1*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds1*time.Minute)
 	defer cancel()
 
 	upsert := true
@@ -229,7 +229,7 @@ func VerifyEmailOtpOwner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds1*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds1*time.Minute)
 	defer cancel()
 
 	var otps models.OTP

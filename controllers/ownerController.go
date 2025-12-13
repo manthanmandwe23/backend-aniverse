@@ -63,7 +63,7 @@ func CreateOwnerWithSecret(w http.ResponseWriter, r *http.Request) {
 		allowed = true
 	} else {
 		// 2) Check any stored Owner hashedKey in DB (if present)
-		ctxChk, cancelChk := context.WithTimeout(context.Background(), 5*time.Second)
+		ctxChk, cancelChk := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancelChk()
 
 		var ownerRec models.Owner
@@ -81,7 +81,7 @@ func CreateOwnerWithSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), dbTimeoutSecond*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbTimeoutSecond*time.Minute)
     defer cancel()
 
 	count, err := Owner.CountDocuments(ctx, bson.M{"email": req.Email})
@@ -98,7 +98,7 @@ func CreateOwnerWithSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel = context.WithTimeout(context.Background(), dbTimeoutSecond*time.Second)
+	ctx, cancel = context.WithTimeout(context.Background(), dbTimeoutSecond*time.Minute)
 	defer cancel()
 
 	// Try find existing user by email
@@ -196,7 +196,7 @@ func RotateOwnerKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), dbTimeoutSecond*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbTimeoutSecond*time.Minute)
 	defer cancel()
 
 	_, err = Owner.UpdateOne(ctx, bson.M{}, bson.M{"$set": bson.M{"hashedKey": hk}})
@@ -245,7 +245,7 @@ func UpdateOwnerContact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), dbTimeoutSecond*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbTimeoutSecond*time.Minute)
 	defer cancel()
 
 	var ownerDoc models.Owner
@@ -254,7 +254,7 @@ func UpdateOwnerContact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel = context.WithTimeout(context.Background(), dbTimeoutSecond*time.Second)
+	ctx, cancel = context.WithTimeout(context.Background(), dbTimeoutSecond*time.Minute)
     defer cancel()
 
 	
@@ -340,7 +340,7 @@ func DeleteAdminByOwner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), dbTimeoutSecond*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbTimeoutSecond*time.Minute)
 	defer cancel()
 
 	// verify ownerKey exists (either env OWNER_SECRET or any Owner hashedKey)
@@ -428,7 +428,7 @@ func OwnerLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
 	var owner models.Owner
@@ -504,7 +504,7 @@ req.Email = strings.ToLower(strings.TrimSpace(req.Email))
 var otpss models.OTP
 var findErr error
 for attempt := 1; attempt <= 2; attempt++ {
-    ctxTry, cancelTry := context.WithTimeout(context.Background(), 10*time.Second)
+    ctxTry, cancelTry := context.WithTimeout(context.Background(), 10*time.Minute)
     findErr = Otp.FindOne(ctxTry, bson.M{"email": req.Email}).Decode(&otpss)
     cancelTry()
     if findErr == nil {
@@ -608,7 +608,7 @@ func SendEmailOtpOwner(w http.ResponseWriter, r *http.Request) {
 	otps.EmailOTPAttempts=0
 
 
-	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Minute)
 	defer cancel()
 
 

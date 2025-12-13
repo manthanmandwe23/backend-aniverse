@@ -157,6 +157,8 @@ import (
 // }
 
 // CreatePost - POST /api/posts (Cloud + JSON)
+
+
 func CreatePost(w http.ResponseWriter, r *http.Request) {
 	uid := r.Context().Value(middleware.UserIDKey)
 	if uid == nil {
@@ -171,14 +173,15 @@ func CreatePost(w http.ResponseWriter, r *http.Request) {
 
 	ct := r.Header.Get("Content-Type")
 	if strings.HasPrefix(ct, "multipart/form-data") {
-		// Fallback local upload (multiple files)
+
 		if err := r.ParseMultipartForm(50 << 20); err != nil {
 			utils.SendErr(w, http.StatusBadRequest, "invalid form data")
 			return
 		}
+
 		body = strings.TrimSpace(r.FormValue("body"))
 
-		// tags comes as JSON array string: '["onepiece","manga"]'
+		// Parse tags
 		var inTags []string
 		_ = json.Unmarshal([]byte(r.FormValue("tags")), &inTags)
 		for _, t := range inTags {
@@ -189,32 +192,47 @@ func CreatePost(w http.ResponseWriter, r *http.Request) {
 		}
 
 		files := r.MultipartForm.File["images"]
-		_ = os.MkdirAll("./uploads/posts", 0755)
+
 		for _, hdr := range files {
 			f, err := hdr.Open()
 			if err != nil {
 				continue
 			}
-			defer f.Close()
 
 			ext := filepath.Ext(hdr.Filename)
 			name := primitive.NewObjectID().Hex() + ext
-			dstPath := filepath.Join("./uploads/posts", name)
 
-			dst, err := os.Create(dstPath)
+			// Save temporarily in OS temp folder
+			tempPath := filepath.Join(os.TempDir(), name)
+			dst, err := os.Create(tempPath)
+			if err != nil {
+				f.Close()
+				continue
+			}
+
+			_, err = io.Copy(dst, f)
+			f.Close()
+			dst.Close()
+
 			if err != nil {
 				continue
 			}
-			_, _ = io.Copy(dst, f)
-			dst.Close()
+
+			// Upload to Cloudinary
+			cloudURL, err := utils.UploadToCloudinary(tempPath)
+			if err != nil {
+				log.Println("cloudinary upload error:", err)
+				continue
+			}
 
 			media = append(media, models.Media{
-				URL:  "/uploads/posts/" + name,
+				URL:  cloudURL,
 				Type: "image",
 			})
 		}
+
 	} else {
-		// Cloud-first: client sends JSON with media URLs
+		// JSON upload (no files)
 		var p struct {
 			Title string         `json:"title"`
 			Body  string         `json:"body"`
@@ -222,17 +240,21 @@ func CreatePost(w http.ResponseWriter, r *http.Request) {
 			Media []models.Media `json:"media"`
 			Scope string         `json:"scope"`
 		}
+
 		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 			utils.SendErr(w, http.StatusBadRequest, "invalid request")
 			return
 		}
+
 		body = strings.TrimSpace(p.Body)
+
 		for _, t := range p.Tags {
 			t = strings.ToLower(strings.TrimSpace(t))
 			if t != "" {
 				tags = append(tags, t)
 			}
 		}
+
 		media = p.Media
 	}
 
@@ -249,15 +271,16 @@ func CreatePost(w http.ResponseWriter, r *http.Request) {
 		Media:        media,
 		Scope:        "global",
 		IsActive:     true,
+		CreatedAt:    time.Now().UTC(),
 		LikeCount:    0,
 		CommentCount: 0,
-		CreatedAt:    time.Now().UTC(),
 	}
 
 	if _, err := Post.InsertOne(r.Context(), post); err != nil {
 		utils.SendErr(w, http.StatusInternalServerError, "failed to create post")
 		return
 	}
+
 	utils.SendSuccess(w, "post created", post)
 }
 
@@ -422,7 +445,7 @@ func UpdatePost(w http.ResponseWriter, r *http.Request) {
 
 	// fetch post to check ownership
 	var post models.Post
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 	if err := Post.FindOne(ctx, bson.M{"_id": objID}).Decode(&post); err != nil {
 		utils.SendErr(w, http.StatusNotFound, "post not found")
@@ -471,7 +494,7 @@ func UpdatePost(w http.ResponseWriter, r *http.Request) {
 	updates["updated_at"] = now
 	updates["edited"] = true
 
-	ctx2, cancel2 := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx2, cancel2 := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel2()
 	_, err = Post.UpdateOne(ctx2, bson.M{"_id": objID}, bson.M{"$set": updates})
 	if err != nil {
@@ -507,7 +530,7 @@ func DeletePost(w http.ResponseWriter, r *http.Request) {
 
 	// fetch post to check ownership
 	var post models.Post
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 	if err := Post.FindOne(ctx, bson.M{"_id": objID}).Decode(&post); err != nil {
 		utils.SendErr(w, http.StatusNotFound, "post not found")
@@ -523,7 +546,7 @@ func DeletePost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// soft-delete
-	ctx2, cancel2 := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx2, cancel2 := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel2()
 	_, err = Post.UpdateOne(ctx2, bson.M{"_id": objID}, bson.M{"$set": bson.M{"is_active": false, "updated_at": time.Now().UTC()}})
 	if err != nil {
@@ -553,7 +576,7 @@ func TogglePin(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	var post models.Post
@@ -604,7 +627,7 @@ func ToggleFeature(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	var post models.Post
@@ -654,7 +677,7 @@ func ToggleLock(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	var post models.Post
@@ -775,7 +798,7 @@ func GetPostByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	var post models.Post

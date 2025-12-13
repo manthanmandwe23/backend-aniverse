@@ -54,105 +54,131 @@ const animeTimeoutSeconds = 10
 // }
 
 // controllers/anime.go
+
 func CreateAnime(w http.ResponseWriter, r *http.Request) {
-    // admin only (you already wrap with middleware, this is a belt-and-suspenders check)
+    // Admin only
     if role, _ := r.Context().Value(middleware.RoleKey).(string); role != "admin" {
         utils.SendErr(w, http.StatusUnauthorized, "only admin can create anime")
         return
     }
 
-    ctx, cancel := context.WithTimeout(r.Context(), animeTimeoutSeconds*time.Second)
+    ctx, cancel := context.WithTimeout(r.Context(), animeTimeoutSeconds*time.Minute)
     defer cancel()
 
-    // Accept both multipart (file upload) and JSON
     contentType := r.Header.Get("Content-Type")
 
-    // Collect fields
     var (
         title, synopsis, imageURL, trailerURL string
         featured bool
         tags []string
     )
 
-    // If multipart: fields + optional file "poster"
+    // Multipart form (file upload + text fields)
     if strings.HasPrefix(contentType, "multipart/form-data") {
         if err := r.ParseMultipartForm(20 << 20); err != nil {
             utils.SendErr(w, http.StatusBadRequest, "invalid form data")
             return
         }
+
         title      = r.FormValue("title")
         synopsis   = r.FormValue("synopsis")
-        imageURL   = r.FormValue("image_url")     // optional fallback if no file
+        imageURL   = r.FormValue("image_url")   // fallback if no file
         trailerURL = r.FormValue("trailer_url")
         featured   = r.FormValue("featured") == "true"
 
-        // save uploaded poster if provided
-        if file, header, err := r.FormFile("poster"); err == nil {
-            defer file.Close()
-            if err := os.MkdirAll("./uploads/anime", 0755); err != nil {
-                utils.SendErr(w, http.StatusInternalServerError, "server error")
-                return
+        tagsJSON := r.FormValue("tags")
+        if tagsJSON != "" {
+            var parsed []string
+            _ = json.Unmarshal([]byte(tagsJSON), &parsed)
+            for _, t := range parsed {
+                t = strings.ToLower(strings.TrimSpace(t))
+                if t != "" { tags = append(tags, t) }
             }
-            ext := filepath.Ext(header.Filename)
-            name := primitive.NewObjectID().Hex() + ext
-            dst := filepath.Join("./uploads/anime", name)
-            out, err := os.Create(dst)
-            if err != nil {
-                utils.SendErr(w, http.StatusInternalServerError, "failed to save file")
-                return
-            }
-            defer out.Close()
-            if _, err := io.Copy(out, file); err != nil {
-                utils.SendErr(w, http.StatusInternalServerError, "failed to save file")
-                return
-            }
-            imageURL = "/uploads/anime/" + name
         }
+
+        // Handle poster upload (Cloudinary)
+        file, header, err := r.FormFile("poster")
+        if err == nil {
+            defer file.Close()
+
+            // Save temporarily
+            ext := filepath.Ext(header.Filename)
+            tempName := primitive.NewObjectID().Hex() + ext
+            tempPath := filepath.Join(os.TempDir(), tempName)
+
+            dst, err := os.Create(tempPath)
+            if err != nil {
+                utils.SendErr(w, http.StatusInternalServerError, "file save error")
+                return
+            }
+            _, err = io.Copy(dst, file)
+            dst.Close()
+
+            if err != nil {
+                utils.SendErr(w, http.StatusInternalServerError, "file write error")
+                return
+            }
+
+            // Upload to Cloudinary
+            cloudURL, err := utils.UploadToCloudinary(tempPath)
+            if err != nil {
+                log.Println("cloudinary upload error:", err)
+                utils.SendErr(w, http.StatusInternalServerError, "cloud upload failed")
+                return
+            }
+
+            imageURL = cloudURL
+        }
+
     } else {
         // JSON body
         var in struct {
             Title      string   `json:"title"`
             Synopsis   string   `json:"synopsis"`
-            ImageURL   string   `json:"image_url"`  // poster URL
-            Poster     string   `json:"poster"`     // allow either name
+            ImageURL   string   `json:"image_url"`
+            Poster     string   `json:"poster"`
             TrailerURL string   `json:"trailer_url"`
             Featured   *bool    `json:"featured"`
             Tags       []string `json:"tags"`
         }
+
         if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-            utils.SendErr(w, http.StatusBadRequest, "invalid request body")
+            utils.SendErr(w, http.StatusBadRequest, "invalid JSON body")
             return
         }
-        title = in.Title
-        synopsis = in.Synopsis
-        imageURL = firstNonEmpty(in.Poster, in.ImageURL)
+
+        title      = in.Title
+        synopsis   = in.Synopsis
+        imageURL   = firstNonEmpty(in.Poster, in.ImageURL)
         trailerURL = in.TrailerURL
+        tags       = in.Tags
         if in.Featured != nil { featured = *in.Featured }
-        tags = in.Tags
     }
 
     if strings.TrimSpace(title) == "" {
         utils.SendErr(w, http.StatusBadRequest, "title is required")
         return
     }
-    time := time.Now()
-    // Build document (adapt field names to your models.Anime)
+
+    now := time.Now()
+
     anime := models.Anime{
         ID:         primitive.NewObjectID(),
         Title:      title,
         Synopsis:   synopsis,
-        Image:      imageURL,   // <— store the image URL here
+        Image:      imageURL,    // Cloudinary URL stored here
         TrailerURL: trailerURL,
         Featured:   featured,
         Tags:       tags,
-        CreatedAt:  time,
-        UpdatedAt: &time,
+        CreatedAt:  now,
+        UpdatedAt:  &now,
     }
 
     if _, err := Anime.InsertOne(ctx, anime); err != nil {
         utils.SendErr(w, http.StatusInternalServerError, "failed to create anime")
         return
     }
+
     utils.SendSuccess(w, "anime created", anime)
 }
 
@@ -252,7 +278,7 @@ func GetAllAnime(w http.ResponseWriter, r *http.Request) {
 	log.Printf("GetAllAnime filter=%+v sort=%+v skip=%d limit=%d\n", filter, sort, skip, limit)
 
 	// DB query
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	opts := options.Find().SetSort(sort).SetSkip(int64(skip)).SetLimit(int64(limit))
@@ -296,7 +322,7 @@ func GetAnimeByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), animeTimeoutSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), animeTimeoutSeconds*time.Minute)
 	defer cancel()
 
 	var anime models.Anime
@@ -349,7 +375,7 @@ func UpdateAnime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), animeTimeoutSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), animeTimeoutSeconds*time.Minute)
 	defer cancel()
 
 	update := bson.M{}
@@ -419,7 +445,7 @@ func DeleteAnime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), animeTimeoutSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), animeTimeoutSeconds*time.Minute)
 	defer cancel()
 
 	var deleted models.Anime
@@ -438,7 +464,7 @@ func DeleteAnime(w http.ResponseWriter, r *http.Request) {
 
 // GetFeaturedAnime - GET /api/anime/featured
 func GetFeaturedAnime(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), animeTimeoutSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), animeTimeoutSeconds*time.Minute)
 	defer cancel()
 
 	opts := options.Find().
@@ -490,7 +516,7 @@ if role!="admin"{
 	var req toggleReq
 	_ = json.NewDecoder(r.Body).Decode(&req) // ignore decode error
 
-	ctx, cancel := context.WithTimeout(r.Context(), animeTimeoutSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), animeTimeoutSeconds*time.Minute)
 	defer cancel()
 
 	now := time.Now()

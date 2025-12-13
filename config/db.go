@@ -21,7 +21,7 @@ func InitClient(mongoURI string) error {
 
 	clientOptions := options.Client().ApplyURI(mongoURI)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
 	client, err := mongo.Connect(ctx, clientOptions)

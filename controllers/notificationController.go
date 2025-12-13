@@ -43,7 +43,7 @@ import (
 
 func CreateNotification(userID, senderID primitive.ObjectID, notifType, message, channel string, entityID *primitive.ObjectID) {
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
 
 		notification := models.Notification{
@@ -71,7 +71,7 @@ func GetMyNotifications(w http.ResponseWriter, r *http.Request) {
 	userHex := r.Context().Value(middleware.UserIDKey).(string)
 	userID, _ := primitive.ObjectIDFromHex(userHex)
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	opts := options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}})
@@ -103,7 +103,7 @@ func MarkNotificationRead(w http.ResponseWriter, r *http.Request) {
 	userHex := r.Context().Value(middleware.UserIDKey).(string)
 	userID, _ := primitive.ObjectIDFromHex(userHex)
 
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 
 	_, err = Notification.UpdateOne(ctx,
@@ -129,7 +129,7 @@ func DeleteNotification(w http.ResponseWriter, r *http.Request) {
 	userHex := r.Context().Value(middleware.UserIDKey).(string)
 	userID, _ := primitive.ObjectIDFromHex(userHex)
 
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	_, err = Notification.DeleteOne(ctx, bson.M{"_id": objID, "user_id": userID})
@@ -151,7 +151,7 @@ func BroadcastSystemNotification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	cur, _ := User.Find(ctx, bson.M{})

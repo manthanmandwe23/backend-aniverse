@@ -302,7 +302,7 @@ func CreatePaymentLink(w http.ResponseWriter, r *http.Request) {
     reqHTTP.Header.Set("Content-Type", "application/json")
     reqHTTP.SetBasicAuth(key, secret)
 
-    client := &http.Client{Timeout: 15 * time.Second}
+    client := &http.Client{Timeout: 15 * time.Minute}
     res, err := client.Do(reqHTTP)
     if err != nil {
         utils.SendErr(w, http.StatusBadGateway, "razorpay unreachable")
@@ -404,7 +404,7 @@ func PollLinkPayments(w http.ResponseWriter, r *http.Request) {
         return
     }
 
-    client := &http.Client{Timeout: 10 * time.Second}
+    client := &http.Client{Timeout: 10 * time.Minute}
 
     // ✅ Correct Razorpay API endpoint
     req, err := http.NewRequest("GET",

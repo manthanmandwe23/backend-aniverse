@@ -77,7 +77,7 @@ func CreateInvite(w http.ResponseWriter, r *http.Request) {
 
 	// If caller requests inviteEligible=true, ensure the caller is allowed to create such invites.
 	// We check the caller's User record inviteEligible flag.
-	ctxCheck, cancelCheck := context.WithTimeout(context.Background(), 6*time.Second)
+	ctxCheck, cancelCheck := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancelCheck()
 	var callerUser models.User
 	canSetInviteEligible := false
@@ -131,7 +131,7 @@ func CreateInvite(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:     time.Now(),
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	if _, err := Invite.InsertOne(ctx, invite); err != nil {

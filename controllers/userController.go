@@ -3,7 +3,7 @@ package controllers
 import (
 	"animecommunityproject/middleware"
 	models "animecommunityproject/models"
-	"fmt"
+	// "fmt"
 	"io"
 	"log"
 	"os"
@@ -35,17 +35,19 @@ const dbTimeoutSeconds = 10
 func RegisterUser(w http.ResponseWriter, r *http.Request) {
     var user models.User
 
-	err:= json.NewDecoder(r.Body).Decode(&user)
+	err:=  json.NewDecoder(r.Body).Decode(&user)
 	if err!=nil{
 		utils.SendErr(w, http.StatusBadRequest, "Unable to Decode")
 		return
 	}
 
+	utils.ToLowerStructStrings(&user)
+
      inviteToken := r.URL.Query().Get("inviteToken") 
 
 	// If invite provided, atomically consume it and set role
 	if inviteToken != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
 
 		inv, err := consumeInvite(ctx, inviteToken)
@@ -99,9 +101,10 @@ func LoginUser(w http.ResponseWriter, r *http.Request)  {
 		utils.SendErr(w, http.StatusBadRequest, "unable to find request body")
 		return
 	}
+	utils.ToLowerStructStrings(&req)
     var user models.User
 
-	ctx, cancle := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancle := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancle()
 
 	err = User.FindOne(ctx, bson.M{"email":req.Email}).Decode(&user)
@@ -234,7 +237,7 @@ func UpdateMyProfile(w http.ResponseWriter, r *http.Request)  {
 	delete(updatedata, "_id")
 	
 	update := bson.M{"$set": updatedata}
-	ctx, cancel := context.WithTimeout(r.Context(), dbTimeoutSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), dbTimeoutSeconds*time.Minute)
 	defer cancel()
 	_, err = User.UpdateOne(ctx, bson.M{"_id":ObjId}, update)
 	if err!=nil{
@@ -267,7 +270,7 @@ func UpdateUserByAdmin(w http.ResponseWriter, r *http.Request, userId string)  {
 	delete(updatedata, "_id")
 	
     update := bson.M{"$set": updatedata}
-	ctx, cancel := context.WithTimeout(r.Context(), dbTimeoutSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), dbTimeoutSeconds*time.Minute)
 	defer cancel()
 	_, err = User.UpdateOne(ctx, bson.M{"_id":ObjId}, update)
 	if err!=nil{
@@ -299,7 +302,7 @@ func DeleteMyAccount(w http.ResponseWriter , r *http.Request)  {
 		return
 	}
 	update := bson.M{"$set": bson.M{"isactive":false}}
-	ctx, cancel := context.WithTimeout(r.Context(), dbTimeoutSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), dbTimeoutSeconds*time.Minute)
 	defer cancel()
 	_, err = User.UpdateOne(ctx, bson.M{"_id": userid},update)
 	if err!=nil{
@@ -323,7 +326,7 @@ func DeleteUserByAdmin(w http.ResponseWriter, r *http.Request , userId string)  
 	}
 
 	update:= bson.M{"$set": bson.M{"isactive":false}}
-	ctx, cancel := context.WithTimeout(r.Context(), dbTimeoutSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), dbTimeoutSeconds*time.Minute)
 	defer cancel()
 	_, err = User.UpdateOne(ctx, bson.M{"_id":ObjId},update)
 	if err!=nil{
@@ -338,7 +341,7 @@ func DeleteUserByAdmin(w http.ResponseWriter, r *http.Request , userId string)  
 }
 
 func GetAllUsers(w http.ResponseWriter, r *http.Request)  {
-	ctx, cancel := context.WithTimeout(r.Context(), dbTimeoutSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), dbTimeoutSeconds*time.Minute)
 	defer cancel()
 	cur, err:= User.Find(ctx,bson.M{})
 	if err!=nil{
@@ -372,7 +375,7 @@ func ApproveCreator(w http.ResponseWriter, r *http.Request, userId string)  {
 	}
     
 	update:= bson.M{"$set":bson.M{"role":"creator"}}
-	ctx, cancel := context.WithTimeout(r.Context(), dbTimeoutSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), dbTimeoutSeconds*time.Minute)
 	defer cancel()
 	_, err = User.UpdateOne(ctx, bson.M{"_id":ObjId}, update)
 	if err!=nil{
@@ -421,7 +424,7 @@ func SendEmailOtp(w http.ResponseWriter, r *http.Request) {
 	user.EmailOTPAttempts=0
 
 
-	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Minute)
 	defer cancel()
 
 
@@ -497,7 +500,7 @@ func VerifyEmail(w http.ResponseWriter, r *http.Request) {
 		filter = bson.M{"email": req.Email}
 	}
 	
-	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dbCtxSeconds*time.Minute)
 	defer cancel()
 
 	// fetch owner
@@ -608,11 +611,12 @@ func UploadAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Parse multipart form (limit ~10MB)
+	// Parse multipart form (max 10MB)
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
 		utils.SendErr(w, http.StatusBadRequest, "invalid form data")
 		return
 	}
+
 	file, header, err := r.FormFile("avatar")
 	if err != nil {
 		utils.SendErr(w, http.StatusBadRequest, "avatar file required")
@@ -620,41 +624,51 @@ func UploadAvatar(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	// Ensure uploads dir exists
-	uploadDir := "./uploads/avatars"
-	if err := os.MkdirAll(uploadDir, 0755); err != nil {
-		utils.SendErr(w, http.StatusInternalServerError, "server error")
-		return
-	}
+	// Generate a unique temp filename
+	ext := strings.ToLower(filepath.Ext(header.Filename))
+	tempName := primitive.NewObjectID().Hex() + ext
+	tempPath := filepath.Join(os.TempDir(), tempName)
 
-	// Save file with unique name
-	ext := filepath.Ext(header.Filename)
-	filename := fmt.Sprintf("%s%s", primitive.NewObjectID().Hex(), ext)
-	dstPath := filepath.Join(uploadDir, filename)
-	dst, err := os.Create(dstPath)
+	// Save file temporarily
+	dst, err := os.Create(tempPath)
 	if err != nil {
 		utils.SendErr(w, http.StatusInternalServerError, "failed to save file")
 		return
 	}
-	defer dst.Close()
-	if _, err := io.Copy(dst, file); err != nil {
-		utils.SendErr(w, http.StatusInternalServerError, "failed to save file")
+	_, err = io.Copy(dst, file)
+	dst.Close()
+	if err != nil {
+		utils.SendErr(w, http.StatusInternalServerError, "failed to write file")
 		return
 	}
 
-	// Build public URL (assuming static server serves /uploads at /uploads)
-	avatarURL := "/uploads/avatars/" + filename
+	// Upload to Cloudinary
+	cloudURL, err := utils.UploadToCloudinary(tempPath)
+	if err != nil {
+		log.Println("Cloudinary upload error:", err)
+		utils.SendErr(w, http.StatusInternalServerError, "failed to upload avatar")
+		return
+	}
 
-	// Update user doc
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// Update user record
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	update := bson.M{"$set": bson.M{"avatar": avatarURL, "updated_at": time.Now()}}
+
+	update := bson.M{
+		"$set": bson.M{
+			"avatar":     cloudURL,
+			"updated_at": time.Now(),
+		},
+	}
+
 	if _, err := User.UpdateOne(ctx, bson.M{"_id": userOID}, update); err != nil {
 		utils.SendErr(w, http.StatusInternalServerError, "failed to update user")
 		return
 	}
 
-	utils.SendSuccess(w, "avatar uploaded", map[string]interface{}{"avatar": avatarURL})
+	utils.SendSuccess(w, "avatar uploaded", map[string]interface{}{
+		"avatar": cloudURL,
+	})
 }
 
 // PATCH /api/users/me/avatar
@@ -664,27 +678,44 @@ func UpdateMyAvatar(w http.ResponseWriter, r *http.Request) {
 		utils.SendErr(w, http.StatusUnauthorized, "auth required")
 		return
 	}
-	userID, _ := primitive.ObjectIDFromHex(uid.(string))
+
+	userID, err := primitive.ObjectIDFromHex(uid.(string))
+	if err != nil {
+		utils.SendErr(w, http.StatusBadRequest, "invalid user id")
+		return
+	}
 
 	var body struct {
 		Avatar string `json:"avatar"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Avatar) == "" {
+
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		utils.SendErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+
+	body.Avatar = strings.TrimSpace(body.Avatar)
+
+	if body.Avatar == "" {
 		utils.SendErr(w, http.StatusBadRequest, "avatar url required")
 		return
 	}
 
-	if _, err := User.UpdateByID(r.Context(), userID, bson.M{
-		"$set": bson.M{"avatar": body.Avatar},
-	}); err != nil {
+	// Do NOT lowercase avatar URL — URLs and paths can be case-sensitive
+	update := bson.M{
+		"$set": bson.M{
+			"avatar":     body.Avatar,
+			"updated_at": time.Now(),
+		},
+	}
+
+	if _, err := User.UpdateByID(r.Context(), userID, update); err != nil {
 		utils.SendErr(w, http.StatusInternalServerError, "failed to update avatar")
 		return
 	}
 
 	utils.SendSuccess(w, "updated", nil)
-}	
-
-
+}
 // func UpgradeUser(w http.ResponseWriter, r *http.Request) {
     // uid := r.Context().Value(middleware.UserIDKey)
     // if uid == nil {
@@ -778,7 +809,7 @@ func UpgradeUser(w http.ResponseWriter, r *http.Request) {
         expiry = expiry.AddDate(0, 1, 0)
     }
 
-    ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+    ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
     defer cancel()
 
     update := bson.M{

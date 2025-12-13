@@ -37,7 +37,7 @@ func CreateCommunity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	// check if name already exists
@@ -84,7 +84,7 @@ func GetCommunityByID(w http.ResponseWriter, r *http.Request) {
     commOID, err := primitive.ObjectIDFromHex(id)
     if err != nil { utils.SendErr(w, http.StatusBadRequest, "invalid id"); return }
 
-    ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+    ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
     defer cancel()
 
     var c models.Community
@@ -138,7 +138,7 @@ func GetAllCommunities(w http.ResponseWriter, r *http.Request) {
 		filter["tags"] = tag
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	opts := options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}}).SetSkip(int64(skip)).SetLimit(int64(limit))
@@ -251,7 +251,7 @@ func UpdateCommunity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	update := bson.M{"$set": bson.M{
@@ -279,7 +279,7 @@ func JoinCommunity(w http.ResponseWriter, r *http.Request) {
     commOID, err := primitive.ObjectIDFromHex(communityID)
     if err != nil { utils.SendErr(w, http.StatusBadRequest, "invalid community id"); return }
 
-    ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+    ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
     defer cancel()
 
     // 1) try add
@@ -309,7 +309,7 @@ func LeaveCommunity(w http.ResponseWriter, r *http.Request) {
     commOID, err := primitive.ObjectIDFromHex(communityID)
     if err != nil { utils.SendErr(w, http.StatusBadRequest, "invalid community id"); return }
 
-    ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+    ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
     defer cancel()
 
     res, err := Community.UpdateOne(ctx,
@@ -336,7 +336,7 @@ func DeleteCommunity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
 	_, err = Community.DeleteOne(ctx, bson.M{"_id": commOID})
